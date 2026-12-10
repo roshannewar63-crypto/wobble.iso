@@ -1,0 +1,51 @@
+name: Build Wobbly OS ISO
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build-iso:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Alpine Linux
+        uses: jirutka/setup-alpine@v1
+        with:
+          branch: latest-stable
+          packages: >
+            alpine-sdk build-base apk-tools alpine-conf busybox
+            fakeroot syslinux xorriso squashfs-tools grub mtools
+
+      - name: Build Wobbly OS ISO
+        shell: alpine.sh --root {0}
+        run: |
+          abuild-keygen -a -i -n
+          REPO_GIT="https://""gitlab.alpinelinux.org/alpine/aports.git"
+          MIRROR_BASE="https://""dl-cdn.alpinelinux.org/alpine/latest-stable"
+          git clone --depth=1 "$REPO_GIT" /root/aports
+          cp mkimg.wobbly.sh /root/aports/scripts/
+          cp genapkovl-wobbly.sh /root/aports/scripts/
+          chmod +x /root/aports/scripts/*.sh
+          
+          mkdir -p /root/iso
+          sh /root/aports/scripts/mkimage.sh \
+            --tag latest-stable \
+            --outdir /root/iso \
+            --arch x86 \
+            --repository "$MIRROR_BASE/main" \
+            --repository "$MIRROR_BASE/community" \
+            --profile wobbly
+
+      - name: Copy ISO to Workspace
+        run: sudo cp /root/iso/*.iso ./wobbly-os.iso
+
+      - name: Upload Wobbly OS ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: wobbly-os-iso
+          path: wobbly-os.iso
+          
