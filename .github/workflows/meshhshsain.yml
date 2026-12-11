@@ -1,0 +1,62 @@
+name: Build Wobbly OS (Alpine)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: alpine:latest
+
+    steps:
+      - name: Setup build tools
+        run: |
+          apk add --no-cache alpine-sdk build-base apk-tools alpine-conf \
+            busybox fakeroot syslinux xorriso squashfs-tools sudo \
+            mtools dosfstools grub-efi git
+          adduser -D builder
+          addgroup builder abuild
+          echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
+          su - builder -c "abuild-keygen -a -i -n"
+
+      - name: Clone Alpine scripts
+        run: |
+          H="github.com"
+          git clone --depth=1 "https://${H}/alpinelinux/aports.git" aports
+
+      - name: Create Wobbly profile
+        run: |
+          cat << 'EOF' > aports/scripts/mkimg.wobbly.sh
+          profile_wobbly() {
+              profile_standard
+              title="Wobbly OS"
+              arch="x86"
+              output_format="iso"
+              image_ext="iso"
+              apks="$apks xorg-server xf86-video-vesa xf86-input-libinput
+                  lxqt-session lxqt-panel lxqt-config pcmanfm-qt
+                  openbox breeze breeze-icons sddm dbus elogind
+                  font-noto ttf-dejavu yad curl bash falkon"
+          }
+          EOF
+          sed -i 's/^          //' aports/scripts/mkimg.wobbly.sh
+
+      - name: Build ISO
+        run: |
+          mkdir -p out
+          chown -R builder:builder aports out
+          M="dl-cdn.alpinelinux.org"
+          su - builder -c "cd $(pwd) && sh aports/scripts/mkimage.sh --tag edge --outdir ./out --arch x86 \
+            --repository http://${M}/alpine/latest-stable/main \
+            --repository http://${M}/alpine/latest-stable/community \
+            --profile wobbly"
+
+      - name: Upload ISO
+        uses: actions/upload-artifact@v6
+        with:
+          name: wobbly-os-iso
+          path: out/*.iso
+          
